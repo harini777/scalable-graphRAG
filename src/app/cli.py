@@ -12,11 +12,13 @@ def main():
     index_path = settings.DATA_DIR / "indices" / "plain_rag"
     if not (index_path / "plain_rag.faiss").exists():
         print(f"Error: Vector index not found at {index_path}.")
-        print("Please build it first with: python3 -m src.index.build_index")
+        print("Please build it first with: python -m src.index.build_index")
         sys.exit(1)
 
     print("Loading vector index...")
     index = VectorIndex.load(index_path, prefix="plain_rag")
+    if index.index_type != "flat":
+        sys.exit("Rebuild the flat index with python -m src.index.build_index --source seed.")
     rag = PlainRAGPipeline(vector_index=index, top_k=5)
     print(f"Index loaded successfully ({index.total_vectors()} vectors indexed).")
     print("\nAsk ANY question about ML research papers (or type 'exit' / 'quit' to quit):")

@@ -8,6 +8,8 @@ from pathlib import Path
 
 from src.config import settings
 
+BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
+
 class EmbeddingModel:
     def __init__(self, model_name: str = settings.EMBEDDING_MODEL, device: str = None):
         if device is None:
@@ -76,6 +78,12 @@ class EmbeddingModel:
                 pass
 
         return embeddings[0] if single else embeddings
+
+    def encode_query(self, query: str) -> np.ndarray:
+        """Encode a search query with the instruction recommended for BGE small."""
+        if self.model_name == "BAAI/bge-small-en-v1.5":
+            query = BGE_QUERY_INSTRUCTION + query
+        return self.encode(query, normalize_embeddings=True, use_cache=False)
 
     @property
     def dimension(self) -> int:

@@ -11,12 +11,13 @@ class EvalQuestion(BaseModel):
     gold_answer: str
     gold_paper_ids: List[str] = Field(default_factory=list)
     hops: int = 1
+    verified: bool = False
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 def generate_frozen_benchmarks(output_dir: Path = settings.BENCHMARK_DIR):
     """
     Creates and freezes standardized evaluation datasets.
-    Includes multi-hop domain questions where ground truth is guaranteed by graph topology.
+    Includes historical question candidates that require owner verification.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
 

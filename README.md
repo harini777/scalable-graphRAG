@@ -1,108 +1,68 @@
-# Scalable GraphRAG for Research Papers: Multi-Hop QA with Quantized HNSW Retrieval
+# scalable-graphRAG
 
-## 1. Problem Statement & Headline Result
-Scientific question answering often requires synthesizing facts dispersed across interconnected research papers (e.g., *"Which adaptation methods that improve upon LoRA were evaluated on long-context benchmarks?"*). Standard Plain RAG relies solely on semantic chunk similarity, which regularly fails to retrieve non-contiguous multi-hop evidentiary chains. This project builds a production-grade GraphRAG system over AI/ML research papers combining an entity/relation knowledge graph with a vector index. 
+This project includes a full-text arXiv ingestion pipeline for papers on LLM adaptation and efficiency, and a Plain RAG command-line demo over ten seed abstracts. It uses BGE embeddings, exact FAISS inner-product search over normalized vectors, and a configured LLM to answer questions and reference retrieved paper IDs.
 
-```
-                                  [ User Query ]
-                                         │
-                                 ┌───────┴───────┐
-                                 ▼               ▼
-                        [ Vector Search ]  [ Query Router ]
-                       (HNSW Quantized)    (Simple vs Multi-hop)
-                                 │               │
-                                 │ Entry Points  │
-                                 ▼               ▼
-                         [ Graph Expansion Engine ]
-                         (NetworkX / Cypher Traversal)
-                                 │
-                                 ▼
-                     [ Cross-Encoder Reranker ]
-                                 │
-                                 ▼
-                   [ Cited Answer Generator (LLM) ]
-                                 │
-                         ┌───────┴────────┐
-                         ▼                ▼
-                  [ Cited Answer ]  [ Subgraph View ]
-```
+The seed abstracts are for smoke testing. Retrieval uses paper text and metadata such as title and arXiv ID. Seed citation relationships are unverified and are excluded from retrieval and answer evidence. The evaluation runner requires owner-verified questions, and the historical benchmark files are unverified.
 
----
+## Setup
 
-## 2. Benchmark & Baseline Numbers (Phase 1 Checkpoint)
+Python 3.13.5 is the verified development version. From the repository root, create a virtual environment, install the pinned requirements, and create a local configuration file if needed.
 
-Evaluated under our deterministic frozen evaluation harness (`data/benchmarks/domain_multihop.jsonl`):
-
-| System | Retrieval Mechanism | Recall@5 | All-Docs Found | Median Latency | p95 Latency |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **System A: Plain RAG** | Dense BGE-small + HNSW Flat | 1.0000 | 1.0000 | **16.1 ms** | **224.9 ms** |
-| **System B: Reranked RAG** | Dense + Cross-Encoder | *Pending Phase 3* | *Pending* | *Pending* | *Pending* |
-| **System C: GraphRAG** | Vector Entry + Graph Multi-Hop + Reranker | *Pending Phase 3* | *Pending* | *Pending* | *Pending* |
-| **System D: GraphRAG + Router** | System C with Query Intent Router | *Pending Phase 3* | *Pending* | *Pending* | *Pending* |
-
-*All results are saved in timestamped files under `eval_runs/`.*
-
----
-
-## 3. Repository Structure
-
-```
-graphrag-papers/
-├── README.md              # Project overview, results, quickstart
-├── requirements.txt       # Pinned dependency versions
-├── .env.example           # Configuration template
-├── data/
-│   ├── raw/               # Downloaded arXiv XML / metadata dumps
-│   ├── processed/         # Cleaned JSONL corpus files
-│   ├── cache/             # Cached embeddings and LLM responses
-│   └── benchmarks/        # Frozen benchmark datasets (domain_multihop.jsonl)
-├── eval_runs/             # Reproducible evaluation runs logged to JSON
-├── src/
-│   ├── config.py          # Centralized typed configuration
-│   ├── models.py          # Schemas (Paper, Chunk, GraphNode, GraphEdge, Citation)
-│   ├── ingest/            # arXiv fetcher and cleaner with rate limiting
-│   ├── index/             # BGE embeddings, FAISS HNSW & quantization wrappers
-│   ├── retrieve/          # Retrieval engines (System A, B, C, D)
-│   ├── answer/            # Multi-provider LLM response generation with citations
-│   ├── graph/             # Graph construction & multi-hop traversal (Phase 2)
-│   ├── extract/           # Structured LLM entity & relation extraction (Phase 2)
-│   ├── resolve/           # Entity resolution & alias clustering (Phase 2)
-│   └── eval/              # Evaluation metrics, frozen benchmarks, and runner
-└── tests/                 # Pytest test suite
-```
-
----
-
-## 4. Reproducing Baseline in Under 2 Minutes
-
-### Step 1: Environment Setup
 ```bash
-python3 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
+python -m pip install -r requirements.txt
+test -f .env || cp .env.example .env
 ```
 
-### Step 2: Build Plain RAG Index
-Build the HNSW vector index using the seed dataset:
+Add your Groq key as `GROQ_API_KEY` in `.env`. The default model is `openai/gpt-oss-120b`. To use Ollama, set `LLM_PROVIDER=ollama` and set `LLM_MODEL` to a model installed on your Ollama server. The existing OpenAI integration can also be configured with `LLM_PROVIDER=openai`, `LLM_MODEL`, and `OPENAI_API_KEY`.
+
+## Check the setup
+
 ```bash
-python3 -m src.index.build_index --source seed --index-type hnsw
+python -m pytest -q
+python -m scripts.check_llm
 ```
 
-### Step 3: Run Baseline Evaluation
+The tests use local fixtures. The smoke script makes a fresh request to the selected provider and prints the reply and its token count.
+
+The shared LLM client retries temporary failures, honors short HTTP 429 retry delays, and exits promptly when Groq reports a daily quota limit. Successful replies and provider-reported token counts are cached in SQLite under `data/cache/`. The cache key includes the provider, model, and both prompts so repeated requests can reuse a reply.
+
+## Run the Plain RAG demo
+
 ```bash
-python3 -m src.eval.runner --top_k 5
+python -m src.index.build_index --source seed
+python -m src.app.cli
 ```
 
-### Step 4: Run Tests
+The first index build may download the embedding model. Rebuild with the command above if you have an index from an older checkout. The demo still searches the seed abstracts.
+
+## Collect full-text papers
+
 ```bash
-pytest tests/
+python scripts/ingest.py --limit 20
 ```
 
----
+Ingestion looks up LoRA, QLoRA, and LongLoRA, then searches arXiv for related language-model adaptation papers. It uses a descriptive User-Agent and spaces arXiv requests at least three seconds apart. Versioned PDFs go under `data/raw/pdfs/`, and `data/corpus.sqlite3` stores paper metadata and extracted chunks. The command reuses downloaded PDFs and resumes from papers already in the database. It records failed papers in `data/ingest.log` and keeps processing.
 
-## 5. Next Steps (Build Plan Roadmap)
-- [x] **Phase 1 (Weeks 1-2)**: Data ingestion, Plain RAG baseline, frozen evaluation harness, baseline numbers logged.
-- [ ] **Phase 2 (Weeks 3-4)**: Structured LLM extraction (schema test on 500 papers), entity resolution (alias normalization), and graph loading.
-- [ ] **Phase 3 (Weeks 5-6)**: Hybrid retrieval (vector entry points + graph expansion), Cross-Encoder reranker, query router, and 4-system head-to-head comparison.
-- [ ] **Phase 4 (Week 7)**: Vector search at scale study (HNSW tuning, SQ8, and binary quantization across 10K to 1M vectors).
+PyMuPDF extracts text by page, removes repeated margin text and bibliography entries, and identifies common section headings. Chunks target 400 BGE text tokens with 60-token overlap within each page and section. The 512-token cap includes special tokens. Each chunk has a paper ID, a section label, and a one-based PDF page number. Equations, tables, and complex page layouts can still produce imperfect text. [arXiv API terms](https://info.arxiv.org/help/api/tou.html) · [BGE model card](https://huggingface.co/BAAI/bge-small-en-v1.5)
+
+Print one body-text chunk from each of the three anchor papers for readability review. This command reads SQLite locally.
+
+```bash
+python scripts/ingest.py --samples \
+  --paper-id 2106.09685 --paper-id 2305.14314 --paper-id 2309.12307
+```
+
+## Search the full-text corpus
+
+After ingestion, build the corpus index and search it from the repository root.
+
+```bash
+python -m src.index.build_index --source corpus
+python scripts/search.py "How does QLoRA reduce the memory needed for fine-tuning?"
+```
+
+The builder reads SQLite chunks in paper and chunk order, embeds the passage text with BGE, and stores their normalized vectors in a flat FAISS inner-product index. The archive at `data/indices/corpus.zip` holds both the FAISS index and the mapping from each vector position to its chunk ID and source metadata. Rebuild it after ingesting more papers. [FAISS metric documentation](https://github.com/facebookresearch/faiss/wiki/MetricType-and-distances)
+
+The search script applies BGE’s retrieval instruction to the question and prints up to eight chunks in descending similarity order, with their scores, page numbers, sections, and arXiv links. It uses the local embedding model and requires no LLM API key. [BGE model card](https://huggingface.co/BAAI/bge-small-en-v1.5)

@@ -8,7 +8,7 @@ from typing import List, Dict, Any, Optional
 
 from src.config import settings
 from src.models import AnswerResponse
-from src.eval.benchmarks import EvalQuestion, generate_frozen_benchmarks
+from src.eval.benchmarks import EvalQuestion
 from src.eval.metrics import (
     recall_at_k,
     all_supporting_found_rate,
@@ -29,7 +29,11 @@ class EvaluationHarness:
         with open(benchmark_file, "r", encoding="utf-8") as f:
             for line in f:
                 if line.strip():
-                    questions.append(EvalQuestion.model_validate_json(line))
+                    question = EvalQuestion.model_validate_json(line)
+                    if question.verified:
+                        questions.append(question)
+        if not questions:
+            raise ValueError("No owner-verified questions found in the benchmark.")
         return questions
 
     def evaluate_pipeline(
@@ -128,25 +132,21 @@ class EvaluationHarness:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run evaluation harness")
     parser.add_argument("--top_k", type=int, default=5)
+    parser.add_argument("--benchmark", type=Path, required=True, help="Owner-verified benchmark JSONL")
     args = parser.parse_args()
 
-    # Ensure benchmarks exist
-    bench_file = settings.BENCHMARK_DIR / "domain_multihop.jsonl"
-    if not bench_file.exists():
-        bench_file, _ = generate_frozen_benchmarks()
+    harness = EvaluationHarness()
+    try:
+        harness.load_benchmark(args.benchmark)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
 
-    # Load baseline index
     index_dir = settings.DATA_DIR / "indices" / "plain_rag"
     if not (index_dir / "plain_rag.faiss").exists():
-        print("Plain RAG index not found. Building index first...")
-        from src.index.build_index import build_vector_index
-        from src.ingest.arxiv import create_seed_papers_dataset
-        seed_f = settings.DATA_DIR / "papers_seed.jsonl"
-        create_seed_papers_dataset(seed_f)
-        build_vector_index(seed_f, index_dir, "hnsw")
+        parser.error("Build the flat index with python -m src.index.build_index --source seed.")
 
     index = VectorIndex.load(index_dir, prefix="plain_rag")
+    if index.index_type != "flat":
+        parser.error("Rebuild the flat index with python -m src.index.build_index --source seed.")
     pipeline = PlainRAGPipeline(vector_index=index, top_k=args.top_k)
-
-    harness = EvaluationHarness()
-    harness.evaluate_pipeline(pipeline, "System A: Plain RAG", bench_file, top_k=args.top_k)
+    harness.evaluate_pipeline(pipeline, "System A: Plain RAG", args.benchmark, top_k=args.top_k)

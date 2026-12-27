@@ -14,7 +14,7 @@ class VectorIndex:
     def __init__(
         self,
         dimension: int,
-        index_type: str = "hnsw",  # "flat", "hnsw", "sq8"
+        index_type: str = "flat",  # "flat", "hnsw", "sq8"
         m: int = 32,
         ef_construction: int = 64,
         ef_search: int = 32,

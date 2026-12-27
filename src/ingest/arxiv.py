@@ -155,7 +155,7 @@ def fetch_arxiv_papers(
 def create_seed_papers_dataset(output_path: Optional[Path] = None, count: int = 50) -> List[Paper]:
     """
     Creates a rich curated seed dataset of seminal ML papers (LoRA, QLoRA, RoBERTa, etc.)
-    with known inter-paper relations, citations, and benchmark datasets.
+    for local retrieval smoke tests. Seed citation metadata is unverified.
     Ideal for rapid testing, offline development, and deterministic evaluation.
     """
     if output_path is None:

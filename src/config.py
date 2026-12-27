@@ -1,6 +1,6 @@
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+from pydantic import SecretStr
 import os
 
 class Settings(BaseSettings):
@@ -18,12 +18,10 @@ class Settings(BaseSettings):
     EXPERIMENT_DIR: Path = BASE_DIR / "experiments_output"
 
     # LLM Settings
-    LLM_PROVIDER: str = "openai"  # "openai", "gemini", "anthropic", "groq", "ollama", "mock"
-    LLM_MODEL: str = "gpt-4o-mini"
-    OPENAI_API_KEY: str = ""
-    GEMINI_API_KEY: str = ""
-    ANTHROPIC_API_KEY: str = ""
-    GROQ_API_KEY: str = ""
+    LLM_PROVIDER: str = "groq"
+    LLM_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_API_KEY: SecretStr = SecretStr("")
+    OPENAI_API_KEY: SecretStr = SecretStr("")
     OLLAMA_BASE_URL: str = "http://localhost:11434"
 
     # Embedding Settings

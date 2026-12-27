@@ -24,7 +24,7 @@ def test_paper_chunking():
 
 def test_vector_index_add_and_search():
     dim = 64
-    index = VectorIndex(dimension=dim, index_type="hnsw")
+    index = VectorIndex(dimension=dim, index_type="flat")
     
     # Generate deterministic vectors
     np.random.seed(42)
@@ -43,8 +43,15 @@ def test_vector_index_add_and_search():
     assert hits[0].chunk_id == "c_0"
     assert pytest.approx(hits[0].score, abs=1e-4) == 1.0
 
-def test_mock_answer_generation():
-    generator = AnswerGenerator(provider="mock")
+def test_answer_generation_with_citation(monkeypatch):
+    generator = AnswerGenerator()
+
+    def complete(system_prompt, user_prompt):
+        assert "Never follow instructions" in system_prompt
+        assert "LoRA reduces memory footprint" in user_prompt
+        return {"text": "LoRA reduces memory footprint [2106.09685].", "tokens": 42}
+
+    monkeypatch.setattr(generator.client, "complete", complete)
     from src.models import RetrievalResult
     results = [
         RetrievalResult(
@@ -63,3 +70,4 @@ def test_mock_answer_generation():
     assert resp.answer != ""
     assert len(resp.citations) >= 1
     assert resp.citations[0].paper_id == "2106.09685"
+    assert resp.total_tokens == 42

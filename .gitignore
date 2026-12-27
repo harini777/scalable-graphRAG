@@ -13,15 +13,8 @@ env/
 .env
 *.env.local
 
-# Large datasets & raw downloads (keep sample data only)
-data/raw/*
-!data/raw/.gitkeep
-data/processed/*
-!data/processed/.gitkeep
-data/cache/*
-!data/cache/.gitkeep
-data/indices/*
-!data/indices/.gitkeep
+# Local data and generated indexes
+/data/
 *.faiss
 *.bin
 *.pt
