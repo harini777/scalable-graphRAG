@@ -88,3 +88,22 @@ def test_ollama_counts_prompt_and_generated_tokens(config, transport):
     assert reply == {"text": "Four.", "tokens": 14}
     assert post.call_args.args[0].endswith("/api/generate")
     assert post.call_args.kwargs["headers"] == {}
+
+
+def test_invalid_reply_does_not_enter_cache(config, transport):
+    post, _ = transport
+    post.side_effect = [
+        response(200, {"choices": [{"message": {"content": "invalid"}}], "usage": {"total_tokens": 9}}),
+        response(200, {"choices": [{"message": {"content": "valid"}}], "usage": {"total_tokens": 8}}),
+    ]
+
+    def validate(text):
+        if text == "invalid":
+            raise LLMError("Invalid reply.")
+
+    client = LLMClient(config=config)
+    with pytest.raises(LLMError, match="Invalid reply"):
+        client.complete("system", "prompt", validate=validate)
+    assert client.complete("system", "prompt", validate=validate)["text"] == "valid"
+    assert client.complete("system", "prompt", validate=validate)["text"] == "valid"
+    assert post.call_count == 2

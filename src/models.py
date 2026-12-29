@@ -48,6 +48,11 @@ class Citation(BaseModel):
     paper_id: str
     paper_title: str
     supporting_text: str
+    number: int | None = None
+    chunk_id: str | None = None
+    page: int | None = None
+    section: str | None = None
+    url: str | None = None
 
 class RetrievalResult(BaseModel):
     chunk_id: str
@@ -65,3 +70,5 @@ class AnswerResponse(BaseModel):
     system_name: str
     latency_ms: float
     total_tokens: int = 0
+    context_tokens: int = 0
+    retrieved_paper_ids: List[str] = Field(default_factory=list)

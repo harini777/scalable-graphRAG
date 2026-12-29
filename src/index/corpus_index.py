@@ -19,6 +19,7 @@ from src.index.vector_store import VectorIndex
 from src.models import RetrievalResult
 
 CORPUS_INDEX_PATH = settings.DATA_DIR / "indices" / "corpus.zip"
+CORPUS_TOP_K = 8
 CORPUS_REBUILD_COMMAND = "python -m src.index.build_index --source corpus"
 
 
@@ -89,12 +90,21 @@ def load_corpus_index(index_path: Path) -> tuple[VectorIndex, str]:
     return vector_index, model
 
 
+class CorpusRetriever:
+    def __init__(self, index_path: Path = CORPUS_INDEX_PATH):
+        self.index, model = load_corpus_index(index_path)
+        self.embedder = EmbeddingModel(model_name=model, device=settings.DEVICE)
+        if self.embedder.dimension != self.index.dimension:
+            raise ValueError(f"Embedding dimension changed. Run {CORPUS_REBUILD_COMMAND}.")
+
+    def search(self, question: str) -> list[RetrievalResult]:
+        question = question.strip()
+        if not question:
+            raise ValueError("Enter a non-empty search question.")
+        return self.index.search(self.embedder.encode_query(question), top_k=CORPUS_TOP_K)
+
+
 def search_corpus(question: str, index_path: Path = CORPUS_INDEX_PATH) -> list[RetrievalResult]:
-    question = question.strip()
-    if not question:
+    if not question.strip():
         raise ValueError("Enter a non-empty search question.")
-    index, model = load_corpus_index(index_path)
-    embedder = EmbeddingModel(model_name=model, device=settings.DEVICE)
-    if embedder.dimension != index.dimension:
-        raise ValueError(f"Embedding dimension changed. Run {CORPUS_REBUILD_COMMAND}.")
-    return index.search(embedder.encode_query(question), top_k=8)
+    return CorpusRetriever(index_path).search(question)

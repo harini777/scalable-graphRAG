@@ -4,6 +4,7 @@ import math
 import re
 import sqlite3
 import time
+from collections.abc import Callable
 from contextlib import closing
 from email.utils import parsedate_to_datetime
 
@@ -36,7 +37,14 @@ class LLMClient:
         self.config = config
         self.cache_path = config.CACHE_DIR / "llm_responses.sqlite3"
 
-    def complete(self, system_prompt: str, user_prompt: str, *, use_cache: bool = True) -> dict:
+    def complete(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        use_cache: bool = True,
+        validate: Callable[[str], None] | None = None,
+    ) -> dict:
         if not self.model:
             raise LLMError("Set LLM_MODEL in .env.")
         payload = {"model": self.model}
@@ -65,7 +73,10 @@ class LLMClient:
             raise LLMError("Set LLM_PROVIDER in .env to groq, ollama, or openai.")
 
         if not use_cache:
-            return self._request(url, headers, payload)
+            result = self._request(url, headers, payload)
+            if validate is not None:
+                validate(result["text"])
+            return result
 
         request_data = json.dumps([self.provider, url, payload], sort_keys=True)
         cache_key = hashlib.sha256(request_data.encode("utf-8")).hexdigest()
@@ -80,8 +91,12 @@ class LLMClient:
                     "SELECT text, tokens FROM responses WHERE cache_key = ?", (cache_key,)
                 ).fetchone()
                 if row is not None:
+                    if validate is not None:
+                        validate(row[0])
                     return {"text": row[0], "tokens": row[1]}
                 result = self._request(url, headers, payload)
+                if validate is not None:
+                    validate(result["text"])
                 with cache:
                     cache.execute(
                         "INSERT OR IGNORE INTO responses VALUES (?, ?, ?)",
