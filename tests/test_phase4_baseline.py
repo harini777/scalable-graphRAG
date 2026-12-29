@@ -101,6 +101,17 @@ def test_baseline_persists_verified_only_metrics_and_keeps_manual_score_empty(tm
     assert row["manual_answer_score"] is None
     assert payload["summary"]["overall"]["mean_manual_answer_score"] is None
 
+    checkpoint = tmp_path / "interrupted.json"
+    checkpoint.write_text(json.dumps({
+        "started_at": payload["started_at"],
+        "settings": payload["settings"],
+        "results": payload["results"],
+    }))
+    questions, digest = baseline.load_questions(questions_path)
+    resumed = baseline.run_baseline(questions, digest, checkpoint)
+    assert resumed == payload
+    pipeline.query.assert_called_once()
+
     row["manual_answer_score"] = 2
     assert baseline.summaries([row])["multi_paper"]["mean_manual_answer_score"] == 2
 

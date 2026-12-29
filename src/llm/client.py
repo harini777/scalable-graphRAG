@@ -43,6 +43,7 @@ class LLMClient:
         user_prompt: str,
         *,
         use_cache: bool = True,
+        json_object: bool = False,
         validate: Callable[[str], None] | None = None,
     ) -> dict:
         if not self.model:
@@ -71,6 +72,12 @@ class LLMClient:
             )
         else:
             raise LLMError("Set LLM_PROVIDER in .env to groq, ollama, or openai.")
+
+        if json_object:
+            if self.provider == "ollama":
+                payload["format"] = "json"
+            else:
+                payload["response_format"] = {"type": "json_object"}
 
         if not use_cache:
             result = self._request(url, headers, payload)

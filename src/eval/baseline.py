@@ -163,7 +163,7 @@ def summaries(rows: list[dict]) -> dict:
     }
 
 
-def run_baseline(questions: list[BenchmarkQuestion], question_hash: str) -> dict:
+def run_baseline(questions: list[BenchmarkQuestion], question_hash: str, checkpoint: Path | None = None) -> dict:
     verified = [question for question in questions if question.verified]
     if not verified:
         raise ValueError("No owner-verified questions. Review eval/questions.jsonl and mark approved items verified.")
@@ -191,27 +191,45 @@ def run_baseline(questions: list[BenchmarkQuestion], question_hash: str) -> dict
 
     client = LLMClient()
     pipeline = CorpusRAGPipeline(retriever.search, client)
+    run_settings = {
+        "mode": "Plain RAG",
+        "llm_provider": client.provider,
+        "llm_model": client.model,
+        "embedding_model": retriever.embedder.model_name,
+        "embedding_device": retriever.embedder.device,
+        "temperature": 0.0,
+        "llm_cache_enabled": False,
+        "retrieval_top_k": CORPUS_TOP_K,
+        "context_budget": CONTEXT_BUDGET,
+        "context_tokenizer_revision": TOKENIZER_REVISION,
+        "system_prompt_sha256": hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest(),
+        "index_sha256": index_hash,
+        "questions_sha256": question_hash,
+    }
     rows = []
-    for question in verified:
+    if checkpoint is not None and checkpoint.is_file():
+        saved = json.loads(checkpoint.read_text())
+        if saved["settings"] != run_settings:
+            raise ValueError("Checkpoint settings differ. Choose a new output path.")
+        started = datetime.fromisoformat(saved["started_at"])
+        rows = saved["results"]
+        if [row["id"] for row in rows] != [question.id for question in verified[:len(rows)]]:
+            raise ValueError("Checkpoint question IDs do not match the benchmark.")
+        print(f"Resuming with {len(rows)} completed questions.", flush=True)
+
+    for question in verified[len(rows):]:
         print(f"Evaluating {question.id} ({len(rows) + 1}/{len(verified)})", flush=True)
         rows.append(score_question(question, pipeline.query(question.question, use_cache=False), CORPUS_TOP_K))
+        if checkpoint is not None:
+            with TemporaryDirectory(dir=checkpoint.parent) as staging:
+                staged = Path(staging) / checkpoint.name
+                staged.write_text(json.dumps({
+                    "started_at": started.isoformat(), "settings": run_settings, "results": rows,
+                }, ensure_ascii=False) + "\n")
+                staged.replace(checkpoint)
     return {
         "started_at": started.isoformat(),
-        "settings": {
-            "mode": "Plain RAG",
-            "llm_provider": client.provider,
-            "llm_model": client.model,
-            "embedding_model": retriever.embedder.model_name,
-            "embedding_device": retriever.embedder.device,
-            "temperature": 0.0,
-            "llm_cache_enabled": False,
-            "retrieval_top_k": CORPUS_TOP_K,
-            "context_budget": CONTEXT_BUDGET,
-            "context_tokenizer_revision": TOKENIZER_REVISION,
-            "system_prompt_sha256": hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest(),
-            "index_sha256": index_hash,
-            "questions_sha256": question_hash,
-        },
+        "settings": run_settings,
         "verified_questions": len(verified),
         "unverified_questions_skipped": len(questions) - len(verified),
         "summary": summaries(rows),
@@ -244,12 +262,16 @@ def main() -> None:
         output = args.output or settings.BASE_DIR / "eval_runs" / f"plain_rag_{timestamp}.json"
         if output.exists():
             raise FileExistsError(f"Results already exist at {output}; choose a new path.")
-        report = run_baseline(questions, digest)
+        if not any(question.verified for question in questions):
+            raise ValueError("No owner-verified questions. Review eval/questions.jsonl and mark approved items verified.")
         output.parent.mkdir(parents=True, exist_ok=True)
+        checkpoint = output.with_suffix(output.suffix + ".checkpoint")
+        report = run_baseline(questions, digest, checkpoint)
         with TemporaryDirectory(dir=output.parent) as staging:
             staged = Path(staging) / output.name
             staged.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
             os.link(staged, output)
+        checkpoint.unlink(missing_ok=True)
         print(f"Saved baseline results to {output}")
     except (KeyError, OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")

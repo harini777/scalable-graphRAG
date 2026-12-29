@@ -91,10 +91,39 @@ python -m src.eval.baseline --review > data/phase4-review.md
 python -m src.eval.baseline
 ```
 
-The baseline requires verified questions and uses fresh LLM calls. It writes a timestamped JSON file under `eval_runs/` with the model, retrieval settings, and fingerprints of the benchmark and index. The report includes paper recall among the first eight retrieved chunks before the context budget is applied, the share of inline citations that resolve to supplied evidence, latency, and provider-reported token usage. Answers without citations are counted separately. The report summarizes single-paper and multi-paper results separately.
+The baseline requires verified questions and uses fresh LLM calls. It writes a timestamped JSON file under `eval_runs/` with the model, retrieval settings, and fingerprints of the benchmark and index. The report includes paper recall among the first eight retrieved chunks before the context budget is applied, the share of inline citations that resolve to supplied evidence, latency, and provider-reported token usage. Answers without citations are counted separately. The report summarizes single-paper and multi-paper results separately. To resume an interrupted run, repeat the command with the same explicit `--output` path. The runner keeps successful answers in a checkpoint until the final report is saved.
 
 After the run, compare each answer with its reference and fill in `manual_answer_score` in the results file. Use 0 for wrong, 1 for partial, and 2 for correct. The summary command reports how many answers have been scored and computes the average from the scores entered.
 
 ```bash
 python -m src.eval.baseline --summarize path/to/baseline.json
 ```
+
+## Build and review the knowledge graph
+
+After paper ingestion, prepare the graph with the configured LLM.
+
+```bash
+python scripts/build_graph.py prepare
+```
+
+The extractor selects abstract, method, and experiment passages where available. It validates JSON relationship objects and keeps only relationships with a short excerpt found in the cited chunk. Completed papers are checkpointed in `data/graph_extractions.sqlite3`, so repeating the command resumes extraction. The graph snapshot records each relationship's paper ID, chunk ID, PDF page, and evidence quote.
+
+Review `data/merge_suggestions.csv` and set `approved` to `yes` for aliases you want merged, or `no` to reject them. Run `prepare` again to apply those choices to the local snapshot. This reuses the saved extractions.
+
+To load the snapshot, set an initial `NEO4J_PASSWORD` of at least eight characters in `.env`. Start the pinned Neo4j Community container and run the loader once the server is ready.
+
+```bash
+docker compose up -d neo4j
+python scripts/build_graph.py load
+```
+
+Neo4j stores papers, methods, datasets, and tasks. The loader writes the project snapshot in one transaction, uses stable keys for nodes and relationships, and removes superseded project relationships after approved merges. The container binds its ports to localhost and persists its database in a Docker volume. [Neo4j Docker documentation](https://neo4j.com/docs/operations-manual/current/docker/introduction/)
+
+Review all 50 randomly sampled relationships in `data/graph_review.csv` against their linked PDF pages. Set `correct` to `yes` or `no` for each one. Use the notes column to explain errors. After the review, calculate and save the sample precision.
+
+```bash
+python scripts/build_graph.py precision
+```
+
+The report goes to `data/graph_precision.json`. Precision below 80% calls for revising extraction and reviewing a new sample.

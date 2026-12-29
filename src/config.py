@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: SecretStr = SecretStr("")
     OLLAMA_BASE_URL: str = "http://localhost:11434"
 
+    # Neo4j Settings
+    NEO4J_URI: str = "bolt://127.0.0.1:7687"
+    NEO4J_USER: str = "neo4j"
+    NEO4J_PASSWORD: SecretStr = SecretStr("")
+    NEO4J_DATABASE: str = "neo4j"
+
     # Embedding Settings
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBEDDING_DIM: int = 384
